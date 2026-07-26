@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
@@ -91,6 +92,35 @@ class FinanceReportControllerTest {
         verify(financeReportService).getProfitLoss(
                 eq(LocalDate.of(2026, 5, 1)),
                 eq(LocalDate.of(2026, 5, 31)));
+    }
+
+    @Test
+    void getProfitLoss_omittedTo_passesNullThroughToService() {
+        // The controller must not default `to` itself — only the service knows the
+        // reporting zone, so resolving "today" here would use the JVM zone instead.
+        given(financeReportService.getProfitLoss(any(), any())).willReturn(
+                new ProfitLossReport(
+                        LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 20),
+                        new BigDecimal("0.00"), new BigDecimal("0.00"),
+                        new BigDecimal("0.00"), null));
+
+        MvcTestResult result = mvc.get()
+                .uri(URL + "?from=2026-05-01")
+                .header(STORE_ID_HEADER, "1")
+                .exchange();
+
+        assertThat(result).hasStatusOk();
+        // the resolved end date is echoed back, since the request itself did not carry one
+        assertThat(result).bodyJson()
+                .extractingPath("$.to").asString().isEqualTo("2026-05-20");
+
+        verify(financeReportService).getProfitLoss(eq(LocalDate.of(2026, 5, 1)), isNull());
+    }
+
+    @Test
+    void getProfitLoss_missingFrom_returns400() {
+        assertThat(mvc.get().uri(URL + "?to=2026-05-31").header(STORE_ID_HEADER, "1"))
+                .hasStatus(400);
     }
 
     @Test
