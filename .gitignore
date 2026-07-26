@@ -71,6 +71,7 @@ Thumbs.db
 
 # AI workflow artifacts
 docs/
+.tokensave/
 REVIEW.md
 TASKS.md
 PLAN.md
