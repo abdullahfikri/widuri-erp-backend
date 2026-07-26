@@ -15,6 +15,9 @@ spring:
 
 app:
   api-path-prefix: /api/
+  # Zona yang menentukan batas hari untuk laporan finance. Dibuat eksplisit agar hasil
+  # laporan tidak berubah mengikuti TZ server (kontainer prod umumnya UTC).
+  report-zone: Asia/Jakarta
 
 server:
   port: 8080
