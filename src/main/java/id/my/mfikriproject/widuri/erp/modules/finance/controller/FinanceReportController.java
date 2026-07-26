@@ -25,13 +25,19 @@ public class FinanceReportController {
 
     /**
      * Gross profit/loss for the current store.
-     * Query params: {@code from}, {@code to} (ISO date, e.g. 2026-05-01), both inclusive.
+     * Query params: {@code from} (required), {@code to} (optional) — ISO dates, e.g.
+     * 2026-05-01, both inclusive.
+     *
+     * <p>Omitting {@code to} ends the report at today in the store's reporting zone.
+     * The zone is only known to the service, so the {@code null} is passed straight
+     * through rather than defaulted here. The resolved dates are echoed back in the
+     * response, because a request without {@code to} yields a different report each day.
      */
     @GetMapping(value = "/profit-loss", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.OK)
     public ProfitLossReport getProfitLoss(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return financeReportService.getProfitLoss(from, to);
     }
 }

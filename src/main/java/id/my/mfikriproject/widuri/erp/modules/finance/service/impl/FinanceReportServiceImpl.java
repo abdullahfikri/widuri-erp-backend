@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -29,24 +30,33 @@ public class FinanceReportServiceImpl implements FinanceReportService {
 
     private final SalesService salesService;
     private final ZoneId reportZone;
+    private final Clock clock;
 
     public FinanceReportServiceImpl(
             SalesService salesService,
-            @Value("${app.report-zone:Asia/Jakarta}") String reportZone) {
+            @Value("${app.report-zone:Asia/Jakarta}") String reportZone,
+            Clock clock) {
         this.salesService = salesService;
         this.reportZone = ZoneId.of(reportZone);
+        this.clock = clock;
     }
 
     @Override
     public ProfitLossReport getProfitLoss(LocalDate from, LocalDate to) {
-        if (from.isAfter(to)) {
+        // An omitted end date means "up to today" in the store's zone, not the JVM's —
+        // near midnight those are different dates.
+        LocalDate resolvedTo = to != null ? to : LocalDate.now(clock.withZone(reportZone));
+
+        // Validate after resolving, so a future `from` with no `to` is still rejected
+        // instead of silently returning an empty report.
+        if (from.isAfter(resolvedTo)) {
             throw new BusinessRuleException("Report start date must not be after the end date");
         }
 
         // Half-open instant range in the store's reporting zone, so day boundaries do not
         // depend on the server clock. `to` is inclusive for the caller, hence plusDays(1).
         OffsetDateTime fromInstant = from.atStartOfDay(reportZone).toOffsetDateTime();
-        OffsetDateTime toInstant = to.plusDays(1).atStartOfDay(reportZone).toOffsetDateTime();
+        OffsetDateTime toInstant = resolvedTo.plusDays(1).atStartOfDay(reportZone).toOffsetDateTime();
 
         SalesAggregate aggregate = salesService.getProfitLossAggregate(fromInstant, toInstant);
 
@@ -59,7 +69,7 @@ public class FinanceReportServiceImpl implements FinanceReportService {
                 : grossProfit.multiply(HUNDRED)
                         .divide(totalRevenue, MARGIN_SCALE, RoundingMode.HALF_UP);
 
-        return new ProfitLossReport(from, to, totalRevenue, aggregate.totalCost(),
+        return new ProfitLossReport(from, resolvedTo, totalRevenue, aggregate.totalCost(),
                 grossProfit, grossMarginPercent);
     }
 }
