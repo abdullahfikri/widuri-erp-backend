@@ -11,6 +11,7 @@ import id.my.mfikriproject.widuri.erp.modules.inventory.service.StockAdjustmentS
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutDetailRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutResponse;
+import id.my.mfikriproject.widuri.erp.modules.sales.dto.SalesAggregate;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.SalesDetailResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.SalesSummaryResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.entity.SalesDetailModel;
@@ -532,6 +533,43 @@ class SalesServiceImplTest {
                 .call(() -> service.getByInvoiceNumber("INV-NONEXISTENT")))
                 .isInstanceOf(EntityNotFoundException.class)
                 .hasMessageContaining("INV-NONEXISTENT");
+    }
+
+    // ── getProfitLossAggregate ──────────────────────────────
+
+    @Test
+    void getProfitLossAggregate_storeContextNotBound_throwsIllegalStateException() {
+        assertThatThrownBy(() -> service.getProfitLossAggregate(
+                OffsetDateTime.now().minusDays(1), OffsetDateTime.now()))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void getProfitLossAggregate_returnsAggregateFromRepository() {
+        given(salesRepository.aggregateByStoreAndDateRange(any(), any(), any()))
+                .willReturn(new SalesAggregate(new BigDecimal("1500.00"), new BigDecimal("900.00")));
+
+        SalesAggregate result = ScopedValue.where(StoreContext.STORE_ID, STORE_ID)
+                .call(() -> service.getProfitLossAggregate(
+                        OffsetDateTime.parse("2026-05-01T00:00:00+07:00"),
+                        OffsetDateTime.parse("2026-06-01T00:00:00+07:00")));
+
+        assertThat(result.totalRevenue()).isEqualByComparingTo("1500.00");
+        assertThat(result.totalCost()).isEqualByComparingTo("900.00");
+    }
+
+    @Test
+    void getProfitLossAggregate_passesBoundStoreIdAndInstantsUnchanged() {
+        given(salesRepository.aggregateByStoreAndDateRange(any(), any(), any()))
+                .willReturn(new SalesAggregate(BigDecimal.ZERO, BigDecimal.ZERO));
+
+        OffsetDateTime from = OffsetDateTime.parse("2026-05-01T00:00:00+07:00");
+        OffsetDateTime to = OffsetDateTime.parse("2026-06-01T00:00:00+07:00");
+
+        ScopedValue.where(StoreContext.STORE_ID, STORE_ID)
+                .run(() -> service.getProfitLossAggregate(from, to));
+
+        verify(salesRepository).aggregateByStoreAndDateRange(eq(STORE_ID), eq(from), eq(to));
     }
 
     // --- helpers ---
