@@ -13,6 +13,7 @@ import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutDetailRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutItemResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutResponse;
+import id.my.mfikriproject.widuri.erp.modules.sales.dto.SalesAggregate;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.SalesDetailResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.SalesSummaryResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.entity.SalesDetailModel;
@@ -156,6 +157,14 @@ public class SalesServiceImpl implements SalesService {
                 .map(SalesDetailResponse::from)
                 .orElseThrow(() -> new EntityNotFoundException(
                         "Sale not found: " + invoiceNumber));
+    }
+
+    @Override
+    public SalesAggregate getProfitLossAggregate(OffsetDateTime from, OffsetDateTime to) {
+        StoreContext.assertBound();
+        Integer storeId = StoreContext.STORE_ID.get();
+
+        return salesRepository.aggregateByStoreAndDateRange(storeId, from, to);
     }
 
     // Holds per-line data computed during validation so details are persisted only after
