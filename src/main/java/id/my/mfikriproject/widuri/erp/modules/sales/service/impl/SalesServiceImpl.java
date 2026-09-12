@@ -5,10 +5,12 @@ import id.my.mfikriproject.widuri.erp.core.entity.StoreModel;
 import id.my.mfikriproject.widuri.erp.core.exception.BusinessRuleException;
 import id.my.mfikriproject.widuri.erp.core.exception.EntityNotFoundException;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductCostSnapshot;
+import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.StockAdjustRequest;
 import id.my.mfikriproject.widuri.erp.modules.inventory.entity.ProductModel;
 import id.my.mfikriproject.widuri.erp.modules.inventory.service.ProductService;
 import id.my.mfikriproject.widuri.erp.modules.inventory.service.StockAdjustmentService;
+import id.my.mfikriproject.widuri.erp.modules.integration.service.StockSyncService;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutDetailRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutItemResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutRequest;
@@ -27,12 +29,16 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 @Service
@@ -43,19 +49,22 @@ public class SalesServiceImpl implements SalesService {
     private final SalesRepository salesRepository;
     private final SalesDetailRepository salesDetailRepository;
     private final EntityManager entityManager;
+    private final StockSyncService stockSyncService;
 
     public SalesServiceImpl(ProductService productService,
                             StockAdjustmentService stockAdjustmentService,
                             InvoiceNumberGenerator invoiceNumberGenerator,
                             SalesRepository salesRepository,
                             SalesDetailRepository salesDetailRepository,
-                            EntityManager entityManager) {
+                            EntityManager entityManager,
+                            StockSyncService stockSyncService) {
         this.productService = productService;
         this.stockAdjustmentService = stockAdjustmentService;
         this.invoiceNumberGenerator = invoiceNumberGenerator;
         this.salesRepository = salesRepository;
         this.salesDetailRepository = salesDetailRepository;
         this.entityManager = entityManager;
+        this.stockSyncService = stockSyncService;
     }
 
     @Override
@@ -74,6 +83,7 @@ public class SalesServiceImpl implements SalesService {
         BigDecimal totalAmount = BigDecimal.ZERO;
         List<PreparedDetail> preparedDetails = new ArrayList<>();
         List<CheckoutItemResponse> itemResponseList = new ArrayList<>();
+        Map<String, Integer> skuToStock = new HashMap<>();
 
         for (CheckoutDetailRequest detailRequest : request.details()) {
             // Defense-in-depth: Bean Validation (@Min(1)) catches this at controller,
@@ -92,8 +102,9 @@ public class SalesServiceImpl implements SalesService {
             }
 
             // Decrease stock (adjustOut locks the product row with PESSIMISTIC_WRITE).
-            stockAdjustmentService.adjustOut(detailRequest.productId(),
+            ProductResponse adjusted = stockAdjustmentService.adjustOut(detailRequest.productId(),
                     new StockAdjustRequest(detailRequest.quantity(), "sold"));
+            skuToStock.put(adjusted.sku(), adjusted.stockQuantity());
 
             BigDecimal subtotal = detailRequest.soldPrice()
                     .multiply(BigDecimal.valueOf(detailRequest.quantity()));
@@ -125,6 +136,20 @@ public class SalesServiceImpl implements SalesService {
                     .soldPriceAtTime(detailRequest.soldPrice())
                     .subtotal(prepared.subtotal())
                     .build());
+        }
+
+        // Best-effort e-commerce stock sync, fired after the cashier transaction commits so a
+        // failed sync can neither roll back the sale nor hold the row lock during the HTTP call.
+        Runnable sync = () -> skuToStock.forEach(stockSyncService::pushStockUpdate);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sync.run();
+                }
+            });
+        } else {
+            sync.run();
         }
 
         return CheckoutResponse.builder()

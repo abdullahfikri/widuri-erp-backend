@@ -2,6 +2,7 @@ package id.my.mfikriproject.widuri.erp.modules.integration;
 
 import id.my.mfikriproject.widuri.erp.modules.integration.dto.OrderPayload;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestClient;
 
 import java.util.List;
 
@@ -18,13 +19,16 @@ class EcommerceIntegrationTest {
     }
 
     @Test
-    void adapters_implementInterface_andStubMethodsRunWithoutThrowing() {
+    void adapters_implementInterface_andProcessIncomingOrderRunsWithoutThrowing() {
         assertThat(EcommerceIntegration.class).isAssignableFrom(ShopeeAdapter.class);
         assertThat(EcommerceIntegration.class).isAssignableFrom(TokopediaAdapter.class);
 
-        List<EcommerceIntegration> adapters = List.of(new ShopeeAdapter(), new TokopediaAdapter());
+        RestClient.Builder builder = RestClient.builder();
+        List<EcommerceIntegration> adapters = List.of(
+                new ShopeeAdapter(builder, "http://localhost:9999"),
+                new TokopediaAdapter(builder, "http://localhost:9999"));
+
         for (EcommerceIntegration adapter : adapters) {
-            adapter.pushStockUpdate("SKU-001", 5);
             adapter.processIncomingOrder(new OrderPayload("ORD-1", "SKU-001", 2));
         }
     }
