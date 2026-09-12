@@ -32,8 +32,11 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
                 .findByIdAndStoreModelIdForUpdate(productId, storeId)
                 .orElseThrow(() -> new EntityNotFoundException("Product not found"));
 
-        product.addStock(request.quantity());
+        // Must run BEFORE mutating the entity: the native query triggers a Hibernate auto-flush,
+        // so setting it afterwards would emit the UPDATE (and fire the audit trigger) first,
+        // leaving sys_audit_log.notes NULL.
         setStockNotes(request.reason());
+        product.addStock(request.quantity());
         return ProductResponse.from(productRepository.save(product));
     }
 
@@ -47,8 +50,10 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
                 .findByIdAndStoreModelIdForUpdate(productId, storeId)
                 .orElseThrow(() -> new EntityNotFoundException("Product not found"));
 
-        product.subtractStock(request.quantity());
+        // See adjustIn: set_config must precede the entity mutation, or the auto-flush
+        // ordering leaves sys_audit_log.notes NULL.
         setStockNotes(request.reason());
+        product.subtractStock(request.quantity());
         return ProductResponse.from(productRepository.save(product));
     }
 
