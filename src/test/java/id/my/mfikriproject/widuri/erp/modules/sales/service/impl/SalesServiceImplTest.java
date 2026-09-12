@@ -4,10 +4,12 @@ import id.my.mfikriproject.widuri.erp.core.context.StoreContext;
 import id.my.mfikriproject.widuri.erp.core.exception.BusinessRuleException;
 import id.my.mfikriproject.widuri.erp.core.exception.EntityNotFoundException;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductCostSnapshot;
+import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.entity.ProductModel;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.StockAdjustRequest;
 import id.my.mfikriproject.widuri.erp.modules.inventory.service.ProductService;
 import id.my.mfikriproject.widuri.erp.modules.inventory.service.StockAdjustmentService;
+import id.my.mfikriproject.widuri.erp.modules.integration.service.StockSyncService;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutDetailRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutResponse;
@@ -37,6 +39,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,6 +73,9 @@ class SalesServiceImplTest {
 
     @Mock
     private EntityManager entityManager;
+
+    @Mock
+    private StockSyncService stockSyncService;
 
     @InjectMocks
     private SalesServiceImpl service;
@@ -324,7 +330,7 @@ class SalesServiceImplTest {
         given(productService.getCostSnapshot(2L))
                 .willReturn(new ProductCostSnapshot(2L, new BigDecimal("50.00"), new BigDecimal("80.00")));
         // Item 1 adjustOut succeeds, item 2 adjustOut fails with insufficient stock.
-        given(stockAdjustmentService.adjustOut(eq(1L), any())).willReturn(null);
+        given(stockAdjustmentService.adjustOut(eq(1L), any())).willReturn(productResponse(1L));
         given(stockAdjustmentService.adjustOut(eq(2L), any()))
                 .willThrow(new BusinessRuleException("Insufficient stock for product 2 (requested: 5)"));
 
@@ -574,11 +580,31 @@ class SalesServiceImplTest {
 
     // --- helpers ---
 
+    @Test
+    void checkout_successful_triggersStockSyncImmediately() {
+        stubHappyPath();
+        given(productService.getCostSnapshot(1L))
+                .willReturn(new ProductCostSnapshot(1L, new BigDecimal("100.00"), new BigDecimal("150.00")));
+
+        CheckoutRequest request = new CheckoutRequest(PaymentMethodEnum.CASH,
+                List.of(new CheckoutDetailRequest(1L, 2, new BigDecimal("200.00"))));
+
+        ScopedValue.where(StoreContext.STORE_ID, STORE_ID)
+                .run(() -> service.checkout(request));
+
+        verify(stockSyncService).pushStockUpdate("SKU-1", 5);
+    }
+
+    private static ProductResponse productResponse(long productId) {
+        return new ProductResponse(productId, 1L, "SKU-" + productId, Map.of(),
+                BigDecimal.ZERO, BigDecimal.ZERO, 5, 0, null, null);
+    }
+
     private void stubHappyPath() {
         given(invoiceNumberGenerator.generate(any(), any())).willReturn("INV-01-20260706-0001");
         given(salesRepository.save(any(SalesModel.class))).willAnswer(inv -> inv.getArgument(0));
         given(salesDetailRepository.save(any(SalesDetailModel.class))).willAnswer(inv -> inv.getArgument(0));
-        given(stockAdjustmentService.adjustOut(any(), any())).willReturn(null);
+        given(stockAdjustmentService.adjustOut(any(), any())).willAnswer(inv -> productResponse(inv.getArgument(0)));
         given(entityManager.getReference(any(), any())).willReturn(null);
     }
 

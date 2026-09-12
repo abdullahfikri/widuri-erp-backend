@@ -18,6 +18,13 @@ app:
   # Zona yang menentukan batas hari untuk laporan finance. Dibuat eksplisit agar hasil
   # laporan tidak berubah mengikuti TZ server (kontainer prod umumnya UTC).
   report-zone: Asia/Jakarta
+  # Base URL untuk adapter e-commerce (placeholder sampai ada API marketplace nyata).
+  # Di-override lewat environment variable di produksi.
+  ecommerce:
+    shopee:
+      base-url: ${SHOPEE_BASE_URL:https://shopee.example.com}
+    tokopedia:
+      base-url: ${TOKOPEDIA_BASE_URL:https://tokopedia.example.com}
 
 server:
   port: 8080

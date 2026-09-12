@@ -7,6 +7,7 @@ import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutRequest;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.enums.PaymentMethodEnum;
 import id.my.mfikriproject.widuri.erp.modules.sales.service.SalesService;
+import id.my.mfikriproject.widuri.erp.modules.integration.service.StockSyncService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -18,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -29,6 +31,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
 
 /**
  * Integration test for {@link SalesService#checkout} against real PostgreSQL.
@@ -56,6 +59,9 @@ class SalesServiceCheckoutIntegrationTest {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @MockitoBean
+    private StockSyncService stockSyncService;
 
     private static final int STORE_ID = 1;
     // Product 1: floor 150.00, stock 10 | Product 2: floor 80.00, stock 20
@@ -276,6 +282,18 @@ class SalesServiceCheckoutIntegrationTest {
                 .call(() -> salesService.checkout(retry));
 
         assertThat(retryResponse.invoiceNumber()).isEqualTo(invoice); // seq=1, not seq=2
+    }
+
+    @Test
+    void checkout_successful_triggersStockSyncAfterCommit() {
+        CheckoutRequest request = new CheckoutRequest(PaymentMethodEnum.CASH,
+                List.of(new CheckoutDetailRequest(PRODUCT_1, 2, new BigDecimal("200.00"))));
+
+        ScopedValue.where(StoreContext.STORE_ID, STORE_ID)
+                .call(() -> salesService.checkout(request));
+
+        // afterCommit fired synchronously when checkout's @Transactional committed: 10 - 2 = 8
+        verify(stockSyncService).pushStockUpdate("SKU-1", 8);
     }
 
     // --- helpers ---
