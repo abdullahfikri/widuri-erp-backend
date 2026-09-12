@@ -64,6 +64,7 @@ public class ProductModel extends AuditableModel {
     @Version
     private Integer version;
 
+    @Column(nullable = false)
     private Integer minStockLevel;
 
     public void updateFields(Map<String, Object> attributes,

@@ -5,6 +5,7 @@ import id.my.mfikriproject.widuri.erp.core.entity.StoreModel;
 import id.my.mfikriproject.widuri.erp.core.exception.BusinessRuleException;
 import id.my.mfikriproject.widuri.erp.core.exception.EntityNotFoundException;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.CreateProductRequest;
+import id.my.mfikriproject.widuri.erp.modules.inventory.dto.LowStockProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.UpdateProductRequest;
 import id.my.mfikriproject.widuri.erp.modules.inventory.entity.ProductGroupModel;
@@ -96,6 +97,43 @@ class ProductServiceTest {
         assertThat(response.id()).isEqualTo(1L);
         assertThat(response.productGroupId()).isEqualTo(10L);
         assertThat(response.sku()).isEqualTo("SKU-001");
+    }
+
+    // --- findLowStock ---
+
+    @Test
+    void findLowStock_usesStoreIdFromScopedValues_andDropsClientSort() {
+        Pageable sorted = PageRequest.of(0, 20, org.springframework.data.domain.Sort.by("sku"));
+        Pageable unsorted = PageRequest.of(0, 20);
+        given(productRepository.findLowStock(1, unsorted)).willReturn(Page.empty(unsorted));
+
+        ScopedValue.where(StoreContext.STORE_ID, 1).run(() -> service.findLowStock(sorted));
+
+        verify(productRepository).findLowStock(1, unsorted);
+    }
+
+    @Test
+    void findLowStock_mapsEntitiesToLowStockProductResponse() {
+        Pageable pageable = PageRequest.of(0, 20);
+        ProductModel model = mock(ProductModel.class);
+        ProductGroupModel group = mock(ProductGroupModel.class);
+        given(model.getId()).willReturn(1L);
+        given(model.getProductGroupModel()).willReturn(group);
+        given(group.getId()).willReturn(10L);
+        given(model.getSku()).willReturn("SKU-001");
+        given(model.getStockQuantity()).willReturn(1);
+        given(model.getMinStockLevel()).willReturn(5);
+        given(productRepository.findLowStock(1, pageable))
+                .willReturn(new PageImpl<>(List.of(model), pageable, 1));
+
+        Page<LowStockProductResponse> result = ScopedValue.where(StoreContext.STORE_ID, 1)
+                .call(() -> service.findLowStock(pageable));
+
+        assertThat(result.getContent()).hasSize(1);
+        LowStockProductResponse response = result.getContent().getFirst();
+        assertThat(response.id()).isEqualTo(1L);
+        assertThat(response.sku()).isEqualTo("SKU-001");
+        assertThat(response.stockPercentage()).isEqualByComparingTo("20.00");
     }
 
     // --- findById ---
