@@ -2,6 +2,7 @@ package id.my.mfikriproject.widuri.erp.modules.inventory.controller;
 
 import id.my.mfikriproject.widuri.erp.core.web.PageResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.CreateProductRequest;
+import id.my.mfikriproject.widuri.erp.modules.inventory.dto.LowStockProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.UpdateProductRequest;
 import id.my.mfikriproject.widuri.erp.modules.inventory.service.ProductService;
@@ -29,6 +30,18 @@ public class ProductController {
             Pageable pageable
     ) {
         return ResponseEntity.ok(PageResponse.from(productService.findAll(pageable)));
+    }
+
+    /**
+     * Lists products at or below their reorder threshold, ordered by criticality
+     * (stock/min ascending; out-of-stock first). The order is fixed — any {@code sort}
+     * query parameter is ignored so the criticality ranking is preserved.
+     */
+    @GetMapping("/low-stock")
+    public ResponseEntity<PageResponse<LowStockProductResponse>> findLowStock(
+            @PageableDefault(size = 20) Pageable pageable
+    ) {
+        return ResponseEntity.ok(PageResponse.from(productService.findLowStock(pageable)));
     }
 
     @GetMapping("/{id}")

@@ -6,6 +6,7 @@ import id.my.mfikriproject.widuri.erp.core.exception.BusinessRuleException;
 import id.my.mfikriproject.widuri.erp.core.exception.DuplicateEntityException;
 import id.my.mfikriproject.widuri.erp.core.exception.EntityNotFoundException;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.CreateProductRequest;
+import id.my.mfikriproject.widuri.erp.modules.inventory.dto.LowStockProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductCostSnapshot;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.UpdateProductRequest;
@@ -19,6 +20,7 @@ import jakarta.persistence.EntityManager;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,6 +70,21 @@ public class ProductServiceImpl implements ProductService {
         return productRepository.findByIdAndStoreModelId(id, storeId)
                 .map(ProductCostSnapshot::from)
                 .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<LowStockProductResponse> findLowStock(Pageable pageable) {
+        StoreContext.assertBound();
+        Integer storeId = StoreContext.STORE_ID.get();
+
+        // Discard any client-supplied sort: Spring Data would append a Pageable's sort
+        // AFTER the query's fixed criticality ORDER BY, which would break the ranking
+        // (stock/min ascending) that is the whole point of this endpoint.
+        Pageable unsortedPageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+
+        return productRepository.findLowStock(storeId, unsortedPageable)
+                .map(LowStockProductResponse::from);
     }
 
     @Override

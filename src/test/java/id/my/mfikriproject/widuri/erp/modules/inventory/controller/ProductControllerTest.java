@@ -4,6 +4,7 @@ import id.my.mfikriproject.widuri.erp.core.config.WebMvcConfig;
 import id.my.mfikriproject.widuri.erp.core.exception.BusinessRuleException;
 import id.my.mfikriproject.widuri.erp.core.exception.EntityNotFoundException;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.CreateProductRequest;
+import id.my.mfikriproject.widuri.erp.modules.inventory.dto.LowStockProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.UpdateProductRequest;
 import id.my.mfikriproject.widuri.erp.modules.inventory.service.ProductService;
@@ -77,6 +78,51 @@ class ProductControllerTest {
         assertThat(mvc.get().uri(URL))
                 .hasStatus(400)
                 .bodyJson().extractingPath("$.code").asString().isEqualTo("MISSING_STORE_ID");
+    }
+
+    // --- findLowStock ---
+
+    @Test
+    void findLowStock_withValidHeader_returns200() {
+        given(productService.findLowStock(any(Pageable.class))).willReturn(Page.empty());
+
+        assertThat(mvc.get().uri(URL + "/low-stock").header(STORE_ID_HEADER, "1"))
+                .hasStatusOk();
+    }
+
+    @Test
+    void findLowStock_returnsPagedContent_notFindByIdRoute() {
+        LowStockProductResponse response = new LowStockProductResponse(1L, "SKU-001", 10L, 1, 5, new BigDecimal("20.00"));
+        given(productService.findLowStock(any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(response)));
+
+        MvcTestResult result = mvc.get().uri(URL + "/low-stock").header(STORE_ID_HEADER, "1").exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[0].sku").asString().isEqualTo("SKU-001");
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[0].stockPercentage").asNumber()
+                .satisfies(n -> assertThat(((Number) n).doubleValue()).isEqualTo(20.0));
+    }
+
+    @Test
+    void findLowStock_missingStoreIdHeader_returns400() {
+        assertThat(mvc.get().uri(URL + "/low-stock"))
+                .hasStatus(400)
+                .bodyJson().extractingPath("$.code").asString().isEqualTo("MISSING_STORE_ID");
+    }
+
+    @Test
+    void findLowStock_nullPercentage_isSerializedAsExplicitNull() {
+        LowStockProductResponse response = new LowStockProductResponse(1L, "SKU-001", 10L, 0, 0, null);
+        given(productService.findLowStock(any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(response)));
+
+        MvcTestResult result = mvc.get().uri(URL + "/low-stock").header(STORE_ID_HEADER, "1").exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.content[0].stockPercentage").isNull();
     }
 
     // --- findById ---

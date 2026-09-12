@@ -20,4 +20,17 @@ public interface ProductRepository extends JpaRepository<ProductModel, Long> {
     Optional<ProductModel> findByIdAndStoreModelIdForUpdate(
             @Param("id") Long id,
             @Param("storeId") Integer storeId);
+
+    // ORDER BY ties criticality to stock/min ratio ascending (0% = out of stock = most
+    // critical), id as tiebreak. The CASE guard avoids a Postgres division-by-zero error
+    // when minStockLevel = 0; 0 is also the semantically correct rank since such a row
+    // only qualifies when stock is also 0. countQuery is explicit because a count derived
+    // from an ORDER BY'd query is not reliable in Spring Data JPA.
+    @Query(value = "SELECT p FROM ProductModel p "
+            + "WHERE p.storeModel.id = :storeId AND p.stockQuantity <= p.minStockLevel "
+            + "ORDER BY CASE WHEN p.minStockLevel = 0 THEN 0 "
+            + "ELSE (p.stockQuantity * 1.0 / p.minStockLevel) END ASC, p.id ASC",
+            countQuery = "SELECT COUNT(p) FROM ProductModel p "
+                    + "WHERE p.storeModel.id = :storeId AND p.stockQuantity <= p.minStockLevel")
+    Page<ProductModel> findLowStock(@Param("storeId") Integer storeId, Pageable pageable);
 }
