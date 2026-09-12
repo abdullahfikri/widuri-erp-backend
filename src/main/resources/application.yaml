@@ -21,6 +21,10 @@ app:
   # Base URL untuk adapter e-commerce (placeholder sampai ada API marketplace nyata).
   # Di-override lewat environment variable di produksi.
   ecommerce:
+    # Sync stok ke e-commerce mati secara bawaan — belum ada API marketplace nyata,
+    # jadi jangan bebani tiap checkout dengan HTTP call yang pasti gagal.
+    # Checkout tetap berjalan penuh saat mati; hanya push HTTP-nya yang dilewati.
+    enabled: ${ECOMMERCE_ENABLED:false}
     shopee:
       base-url: ${SHOPEE_BASE_URL:https://shopee.example.com}
     tokopedia:

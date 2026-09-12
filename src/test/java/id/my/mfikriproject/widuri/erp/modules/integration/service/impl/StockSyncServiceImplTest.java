@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -24,11 +25,13 @@ class StockSyncServiceImplTest {
     @Mock
     private TokopediaAdapter tokopedia;
 
+    private StockSyncServiceImpl service(boolean enabled) {
+        return new StockSyncServiceImpl(List.of(shopee, tokopedia), enabled);
+    }
+
     @Test
     void pushStockUpdate_callsAllAdapters() {
-        StockSyncServiceImpl service = new StockSyncServiceImpl(List.of(shopee, tokopedia));
-
-        service.pushStockUpdate("SKU-1", 5);
+        service(true).pushStockUpdate("SKU-1", 5);
 
         verify(shopee).pushStockUpdate("SKU-1", 5);
         verify(tokopedia).pushStockUpdate("SKU-1", 5);
@@ -36,11 +39,17 @@ class StockSyncServiceImplTest {
 
     @Test
     void pushStockUpdate_oneAdapterThrows_stillCallsOthersAndDoesNotRethrow() {
-        StockSyncServiceImpl service = new StockSyncServiceImpl(List.of(shopee, tokopedia));
         willThrow(new RuntimeException("boom")).given(shopee).pushStockUpdate("SKU-1", 5);
 
-        service.pushStockUpdate("SKU-1", 5);
+        service(true).pushStockUpdate("SKU-1", 5);
 
         verify(tokopedia).pushStockUpdate("SKU-1", 5);
+    }
+
+    @Test
+    void pushStockUpdate_disabled_skipsAdaptersEntirely() {
+        service(false).pushStockUpdate("SKU-1", 5);
+
+        verifyNoInteractions(shopee, tokopedia);
     }
 }
