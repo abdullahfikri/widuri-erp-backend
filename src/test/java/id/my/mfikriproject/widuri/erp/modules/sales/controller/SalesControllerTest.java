@@ -1,6 +1,7 @@
 package id.my.mfikriproject.widuri.erp.modules.sales.controller;
 
 import id.my.mfikriproject.widuri.erp.core.config.WebMvcConfig;
+import id.my.mfikriproject.widuri.erp.core.exception.BusinessRuleException;
 import id.my.mfikriproject.widuri.erp.core.exception.EntityNotFoundException;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.CheckoutResponse;
 import id.my.mfikriproject.widuri.erp.modules.sales.dto.SalesDetailResponse;
@@ -69,6 +70,43 @@ class SalesControllerTest {
                 .extractingPath("$.invoiceNumber").asString().isEqualTo("INV-01-20260708-0001");
         assertThat(result).bodyJson()
                 .extractingPath("$.totalAmount").asNumber().isEqualTo(400.00);
+    }
+
+    @Test
+    void checkout_soldPriceBelowFloor_returns422() {
+        given(salesService.checkout(any()))
+                .willThrow(new BusinessRuleException(
+                        "Sold price 149.99 is below the minimum allowed price for product 1"));
+
+        MvcTestResult result = mvc.post()
+                .uri(URL + "/checkout")
+                .header(STORE_ID_HEADER, "1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"paymentMethod":"CASH","details":[{"productId":1,"quantity":1,"soldPrice":149.99}]}""")
+                .exchange();
+
+        assertThat(result).hasStatus(422);
+        assertThat(result).bodyJson()
+                .extractingPath("$.code").asString().isEqualTo("BUSINESS_RULE_VIOLATION");
+    }
+
+    @Test
+    void checkout_productNotFound_returns404() {
+        given(salesService.checkout(any()))
+                .willThrow(new EntityNotFoundException("Product not found"));
+
+        MvcTestResult result = mvc.post()
+                .uri(URL + "/checkout")
+                .header(STORE_ID_HEADER, "1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"paymentMethod":"CASH","details":[{"productId":999,"quantity":1,"soldPrice":200.00}]}""")
+                .exchange();
+
+        assertThat(result).hasStatus(404);
+        assertThat(result).bodyJson()
+                .extractingPath("$.code").asString().isEqualTo("ENTITY_NOT_FOUND");
     }
 
     @Test
