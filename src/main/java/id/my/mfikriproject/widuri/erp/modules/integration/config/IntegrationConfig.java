@@ -1,4 +1,4 @@
-package id.my.mfikriproject.widuri.erp.modules.integration;
+package id.my.mfikriproject.widuri.erp.modules.integration.config;
 
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Bean;
