@@ -41,7 +41,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        return ErrorResponse.of(INVALID_INPUT_CODE, "Invalid path parameter type");
+        return ErrorResponse.of(INVALID_INPUT_CODE, "Invalid request parameter type");
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
