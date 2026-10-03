@@ -26,6 +26,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -64,6 +65,8 @@ class SalesServiceCheckoutIntegrationTest {
     private StockSyncService stockSyncService;
 
     private static final int STORE_ID = 1;
+    // Invoice dates follow app.report-zone, not the JVM zone the test happens to run in.
+    private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Jakarta");
     // Product 1: floor 150.00, stock 10 | Product 2: floor 80.00, stock 20
     private static final long PRODUCT_1 = 1L;
     private static final long PRODUCT_2 = 2L;
@@ -102,7 +105,7 @@ class SalesServiceCheckoutIntegrationTest {
                 .call(() -> salesService.checkout(request));
 
         // Invoice format INV-01-YYYYMMDD-0001
-        String expectedDate = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        String expectedDate = LocalDate.now(REPORT_ZONE).format(DateTimeFormatter.BASIC_ISO_DATE);
         assertThat(response.invoiceNumber()).isEqualTo("INV-01-" + expectedDate + "-0001");
 
         // t_sales row
@@ -248,7 +251,7 @@ class SalesServiceCheckoutIntegrationTest {
         // Pre-insert a row that conflicts with the invoice number checkout will generate.
         // The checkout will: (1) generate seq=1 → INV-01-{date}-0001, (2) adjustOut stock,
         // (3) salesRepository.save() → UNIQUE constraint violation on invoice_number.
-        String todayDate = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        String todayDate = LocalDate.now(REPORT_ZONE).format(DateTimeFormatter.BASIC_ISO_DATE);
         String invoice = "INV-01-" + todayDate + "-0001";
         jdbcClient.sql("""
                         INSERT INTO t_sales (store_id, invoice_number, total_amount, payment_method, transaction_date)

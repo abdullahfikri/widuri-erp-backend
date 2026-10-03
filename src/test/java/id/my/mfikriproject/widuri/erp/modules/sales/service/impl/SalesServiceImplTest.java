@@ -23,10 +23,10 @@ import id.my.mfikriproject.widuri.erp.modules.sales.repository.SalesDetailReposi
 import id.my.mfikriproject.widuri.erp.modules.sales.repository.SalesRepository;
 import id.my.mfikriproject.widuri.erp.modules.sales.service.InvoiceNumberGenerator;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -36,8 +36,11 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,6 +48,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -77,10 +81,22 @@ class SalesServiceImplTest {
     @Mock
     private StockSyncService stockSyncService;
 
-    @InjectMocks
     private SalesServiceImpl service;
 
     private static final int STORE_ID = 1;
+
+    // 18:30 UTC on May 1 is 01:30 on May 2 in Asia/Jakarta — a clock where the UTC date and
+    // the store's date disagree, so any code still using the JVM/UTC day is caught.
+    private static final Clock FIXED_CLOCK = Clock.fixed(
+            Instant.parse("2026-05-01T18:30:00Z"), ZoneOffset.UTC);
+    private static final LocalDate TODAY = LocalDate.of(2026, 5, 2);
+
+    @BeforeEach
+    void setUp() {
+        service = new SalesServiceImpl(productService, stockAdjustmentService, invoiceNumberGenerator,
+                salesRepository, salesDetailRepository, entityManager, stockSyncService,
+                "Asia/Jakarta", FIXED_CLOCK);
+    }
 
     @Test
     void checkout_storeContextNotBound_throwsIllegalStateException() {
@@ -129,7 +145,7 @@ class SalesServiceImplTest {
     @Test
     void checkout_singleItem_persistsSaleAndReturnsResponse() {
         stubHappyPath();
-        given(invoiceNumberGenerator.generate(STORE_ID, LocalDate.now())).willReturn("INV-01-20260706-0001");
+        given(invoiceNumberGenerator.generate(STORE_ID, TODAY)).willReturn("INV-01-20260706-0001");
         given(productService.getCostSnapshot(1L))
                 .willReturn(new ProductCostSnapshot(1L, new BigDecimal("100.00"), new BigDecimal("150.00")));
 
@@ -197,7 +213,7 @@ class SalesServiceImplTest {
     @Test
     void checkout_persistsParentWithFinalTotalAndInvoice() {
         stubHappyPath();
-        given(invoiceNumberGenerator.generate(STORE_ID, LocalDate.now())).willReturn("INV-01-20260706-0009");
+        given(invoiceNumberGenerator.generate(STORE_ID, TODAY)).willReturn("INV-01-20260706-0009");
         given(productService.getCostSnapshot(1L))
                 .willReturn(new ProductCostSnapshot(1L, new BigDecimal("100.00"), new BigDecimal("150.00")));
 
@@ -507,6 +523,24 @@ class SalesServiceImplTest {
         assertThat(toCaptor.getValue().toLocalDate()).isEqualTo(LocalDate.of(2026, 7, 9));
     }
 
+    @Test
+    void getHistory_dayBoundaries_useReportZoneNotServerZone() {
+        given(salesRepository.findByStoreAndDateRange(any(), any(), any(), any()))
+                .willReturn(Page.empty());
+
+        ScopedValue.where(StoreContext.STORE_ID, STORE_ID)
+                .call(() -> service.getHistory(TODAY, TODAY, PageRequest.of(0, 20)));
+
+        ArgumentCaptor<OffsetDateTime> fromCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> toCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(salesRepository).findByStoreAndDateRange(eq(STORE_ID), fromCaptor.capture(), toCaptor.capture(), any());
+
+        // May 2 in Asia/Jakarta runs 2026-05-01T17:00Z .. 2026-05-02T17:00Z — the same range
+        // FinanceReportServiceImpl queries for that day.
+        assertThat(fromCaptor.getValue().toInstant()).isEqualTo(Instant.parse("2026-05-01T17:00:00Z"));
+        assertThat(toCaptor.getValue().toInstant()).isEqualTo(Instant.parse("2026-05-02T17:00:00Z"));
+    }
+
     // ── getByInvoiceNumber ──────────────────────────────────
 
     @Test
@@ -581,6 +615,44 @@ class SalesServiceImplTest {
     // --- helpers ---
 
     @Test
+    void checkout_afterMidnightInReportZone_datesInvoiceWithStoreDay() {
+        stubHappyPath();
+        given(productService.getCostSnapshot(1L))
+                .willReturn(new ProductCostSnapshot(1L, new BigDecimal("100.00"), new BigDecimal("150.00")));
+
+        CheckoutRequest request = new CheckoutRequest(PaymentMethodEnum.CASH,
+                List.of(new CheckoutDetailRequest(1L, 1, new BigDecimal("200.00"))));
+
+        CheckoutResponse response = ScopedValue.where(StoreContext.STORE_ID, STORE_ID)
+                .call(() -> service.checkout(request));
+
+        // UTC still says May 1; the store is already on May 2.
+        verify(invoiceNumberGenerator).generate(STORE_ID, TODAY);
+        assertThat(response.transactionDate().toInstant()).isEqualTo(FIXED_CLOCK.instant());
+        assertThat(response.transactionDate().toLocalDate()).isEqualTo(TODAY);
+    }
+
+    @Test
+    void checkout_sameProductOnTwoLines_syncsFinalStockOnce() {
+        stubHappyPath();
+        given(productService.getCostSnapshot(1L))
+                .willReturn(new ProductCostSnapshot(1L, new BigDecimal("100.00"), new BigDecimal("150.00")));
+        // Stock after the first line is 8, after the second 5.
+        given(stockAdjustmentService.adjustOut(eq(1L), any()))
+                .willReturn(productResponse(1L, 8), productResponse(1L, 5));
+
+        CheckoutRequest request = new CheckoutRequest(PaymentMethodEnum.CASH, List.of(
+                new CheckoutDetailRequest(1L, 2, new BigDecimal("200.00")),
+                new CheckoutDetailRequest(1L, 3, new BigDecimal("200.00"))));
+
+        ScopedValue.where(StoreContext.STORE_ID, STORE_ID)
+                .run(() -> service.checkout(request));
+
+        verify(stockSyncService, times(1)).pushStockUpdate(any(), anyInt());
+        verify(stockSyncService).pushStockUpdate("SKU-1", 5);
+    }
+
+    @Test
     void checkout_successful_triggersStockSyncImmediately() {
         stubHappyPath();
         given(productService.getCostSnapshot(1L))
@@ -596,8 +668,12 @@ class SalesServiceImplTest {
     }
 
     private static ProductResponse productResponse(long productId) {
+        return productResponse(productId, 5);
+    }
+
+    private static ProductResponse productResponse(long productId, int stockQuantity) {
         return new ProductResponse(productId, 1L, "SKU-" + productId, Map.of(),
-                BigDecimal.ZERO, BigDecimal.ZERO, 5, 0, null, null);
+                BigDecimal.ZERO, BigDecimal.ZERO, stockQuantity, 0, null, null);
     }
 
     private void stubHappyPath() {

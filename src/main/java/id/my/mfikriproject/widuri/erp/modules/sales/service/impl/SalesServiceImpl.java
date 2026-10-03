@@ -25,6 +25,7 @@ import id.my.mfikriproject.widuri.erp.modules.sales.repository.SalesRepository;
 import id.my.mfikriproject.widuri.erp.modules.sales.service.InvoiceNumberGenerator;
 import id.my.mfikriproject.widuri.erp.modules.sales.service.SalesService;
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -50,6 +52,8 @@ public class SalesServiceImpl implements SalesService {
     private final SalesDetailRepository salesDetailRepository;
     private final EntityManager entityManager;
     private final StockSyncService stockSyncService;
+    private final ZoneId reportZone;
+    private final Clock clock;
 
     public SalesServiceImpl(ProductService productService,
                             StockAdjustmentService stockAdjustmentService,
@@ -57,7 +61,9 @@ public class SalesServiceImpl implements SalesService {
                             SalesRepository salesRepository,
                             SalesDetailRepository salesDetailRepository,
                             EntityManager entityManager,
-                            StockSyncService stockSyncService) {
+                            StockSyncService stockSyncService,
+                            @Value("${app.report-zone:Asia/Jakarta}") String reportZone,
+                            Clock clock) {
         this.productService = productService;
         this.stockAdjustmentService = stockAdjustmentService;
         this.invoiceNumberGenerator = invoiceNumberGenerator;
@@ -65,6 +71,8 @@ public class SalesServiceImpl implements SalesService {
         this.salesDetailRepository = salesDetailRepository;
         this.entityManager = entityManager;
         this.stockSyncService = stockSyncService;
+        this.reportZone = ZoneId.of(reportZone);
+        this.clock = clock;
     }
 
     @Override
@@ -77,7 +85,9 @@ public class SalesServiceImpl implements SalesService {
         }
 
         Integer storeId = StoreContext.STORE_ID.get();
-        OffsetDateTime transactionDate = OffsetDateTime.now();
+        // "Today" is the store's reporting day, not the JVM's: the invoice date must agree
+        // with the day this sale lands on in the sales history and the finance report.
+        OffsetDateTime transactionDate = OffsetDateTime.now(clock.withZone(reportZone));
         String invoiceNumber = invoiceNumberGenerator.generate(storeId, transactionDate.toLocalDate());
 
         BigDecimal totalAmount = BigDecimal.ZERO;
@@ -166,8 +176,10 @@ public class SalesServiceImpl implements SalesService {
         StoreContext.assertBound();
         Integer storeId = StoreContext.STORE_ID.get();
 
-        OffsetDateTime fromDateTime = from.atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
-        OffsetDateTime toDateTime = to.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
+        // Same day boundaries as FinanceReportServiceImpl, so a day's history adds up to that
+        // day's report regardless of the server's time zone.
+        OffsetDateTime fromDateTime = from.atStartOfDay(reportZone).toOffsetDateTime();
+        OffsetDateTime toDateTime = to.plusDays(1).atStartOfDay(reportZone).toOffsetDateTime();
 
         return salesRepository.findByStoreAndDateRange(storeId, fromDateTime, toDateTime, pageable)
                 .map(SalesSummaryResponse::from);
