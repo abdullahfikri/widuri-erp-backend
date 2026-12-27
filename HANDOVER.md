@@ -4,11 +4,12 @@ Dokumen ini merangkum status pengembangan **Widuri ERP Backend** pada posisi com
 
 ---
 
-## 1. Status Implementasi Saat Ini (Commit `b851e7f`)
+## 1. Status Implementasi Saat Ini (`develop/task-7.3-pre-push-fixes`)
 
 ### Fondasi & Core (`core/`)
 - Multi-store context berbasis Java 25 `ScopedValue<Integer>` (`StoreContext`, `StoreContextFilter`) — mewajibkan header `X-Store-Id` (integer positif) pada seluruh endpoint `/api/*`.
 - `GlobalExceptionHandler` terpusat (`BusinessRuleException` 422, `EntityNotFoundException` 404, `DuplicateEntityException` 409, `ObjectOptimisticLockingFailureException` 409, validasi & conflict DB).
+- `TimeConfig` (UTC `Clock` bean) dan `app.report-zone: Asia/Jakarta` untuk resolusi tanggal & batas hari yang konsisten serta mudah di-test.
 - Wrapper paginasi `PageResponse<T>` dan batas `maxPageSize = 100` (`WebMvcConfig`).
 - Entitas dasar: `AuditableModel`, `StoreModel`, `AuditLogModel`, `ActionEnum`.
 
@@ -19,42 +20,45 @@ Dokumen ini merangkum status pengembangan **Widuri ERP Backend** pada posisi com
 - `V4__Add_product_version.sql` — kolom `version` untuk `@Version` optimistic locking pada `m_product`.
 - `V5__Add_invoice_sequence.sql` — tabel `sys_invoice_sequence` + function `get_next_invoice_seq(store_id, date)`.
 - `V6__Harden_invoice_sequence.sql` — hardening `get_next_invoice_seq` (`SECURITY INVOKER`, `SET search_path = public, pg_temp`), check constraint `last_seq >= 0`, drop default `0`.
+- `V7__Product_min_stock_not_null.sql` — backfill nilai NULL `min_stock_level` ke default `5` lalu menambahkan constraint `NOT NULL` agar low-stock alert akurat.
 
 ### Modul yang Sudah Selesai
 - **`modules/inventory`**:
-  - CRUD `ProductGroup` (`/api/product-groups`).
-  - CRUD `Product` (`/api/products`) dengan SKU generator otomatis (`[BRAND]-[CAT]-[ATTR]-[SEQ]`) dan optimistic locking (`@Version`).
+  - CRUD `ProductGroup` (`/api/product-groups`) dan `Product` (`/api/products`) memakai `PageResponse<T>`, SKU generator otomatis (`[BRAND]-[CAT]-[ATTR]-[SEQ]`), dan optimistic locking (`@Version`).
+  - Endpoint low-stock alert (`GET /api/products/low-stock`).
   - Stock Adjustment In/Out (`/api/products/{id}/stock/in` & `/out`) dengan `@Lock(LockModeType.PESSIMISTIC_WRITE)` dan pencatatan alasan ke `sys_audit_log.notes`.
   - Internal cross-module DTO `ProductCostSnapshot` agar `basePrice` (HPP) tetap tidak terekspos di `ProductResponse`.
 - **`modules/sales`**:
-  - POS Checkout (`POST /api/sales/checkout`) atomik: validasi `soldPrice >= floorPrice`, snapshot HPP, potong stok lewat `StockAdjustmentService`, nomor invoice `INV-XX-YYYYMMDD-NNNN`.
-  - Riwayat transaksi berpaginasi (`GET /api/sales?from=...&to=...`) memakai `PageResponse<SalesSummaryResponse>`.
+  - POS Checkout (`POST /api/sales/checkout`) atomik: validasi `soldPrice >= floorPrice`, snapshot HPP, potong stok lewat `StockAdjustmentService`, nomor invoice `INV-XX-YYYYMMDD-NNNN`, dan post-checkout stock sync opt-in ke modul `integration`.
+  - Riwayat transaksi berpaginasi (`GET /api/sales?from=...&to=...`) memakai `PageResponse<SalesSummaryResponse>` dengan batas hari berdasarkan `app.report-zone`.
   - Detail transaksi per invoice (`GET /api/sales/{invoiceNumber}`) dengan `@EntityGraph`.
+  - Internal cross-module aggregate `SalesAggregate` untuk laporan `finance`.
+- **`modules/finance`**:
+  - Laporan laba/rugi kotor (`GET /api/finance/reports/profit-loss?from=...&to=...`) dengan `to` opsional (default hari ini di `app.report-zone` memakai bean `Clock`).
+- **`modules/integration`**:
+  - Sealed interface Java 25 `EcommerceIntegration` dengan `ShopeeAdapter` & `TokopediaAdapter` (stub siap dihubungkan ke API marketplace nyata).
+  - `StockSyncService` opt-in (`app.ecommerce.enabled=false` default) dan `IntegrationConfig` (prototype `RestClient.Builder` dengan connect timeout 2s & read timeout 3s).
 
-### Test Suite (12 Kelas Test)
+### Test Suite (25 Kelas Test / 268 Test)
 - Unit test service & controller slice test (`@WebMvcTest` + `MockMvcTester` + `@MockitoBean`).
-- Integration test PostgreSQL 18 via Testcontainers (`@ServiceConnection`, `@Tag("integration")`):
-  - `SalesServiceCheckoutIntegrationTest`
-  - `InvoiceSequenceRepositoryIntegrationTest`
+- Integration test PostgreSQL 18 via Testcontainers (`@ServiceConnection`, `@Tag("integration")`): checkout, invoice sequence, sales aggregate query, audit trigger, low-stock query, pessimistic stock lock, dan SKU generator concurrency.
 
 ---
 
 ## 2. Roadmap & Backlog Berikutnya
 
-1. **`modules/finance`** — Laporan HPP, omzet harian/bulanan, dan laba/rugi dari `t_sales` & `t_sales_detail`.
-2. **`modules/integration`** — Sealed interface Java 25 untuk integrasi e-commerce (`ShopeeAdapter`, `TokopediaAdapter`) dengan Spring `RestClient`.
-3. **Manajemen `m_store`** — Endpoint CRUD cabang toko (entitas `StoreModel` sudah ada).
-4. **Pembacaan Audit Log** — Endpoint query `sys_audit_log` untuk pemantauan perubahan harga/stok (entitas `AuditLogModel` sudah ada).
-5. **Autentikasi & User Context** — Mengganti hardcoded `'system'` pada `sys_audit_log.changed_by`.
-6. **Frontend Vue JS 3** — UI POS dan manajemen inventori (repositori/folder terpisah).
+1. **Integrasi E-commerce Nyata (`modules/integration`)** — Implementasi HTTP call nyata ke API Shopee/Tokopedia serta endpoint/webhook `processIncomingOrder`.
+2. **Manajemen `m_store`** — Endpoint CRUD cabang toko (entitas `StoreModel` sudah ada).
+3. **Pembacaan Audit Log** — Endpoint query `sys_audit_log` untuk pemantauan perubahan harga/stok (entitas `AuditLogModel` sudah ada).
+4. **Autentikasi & User Context** — Mengganti hardcoded `'system'` pada `sys_audit_log.changed_by`.
+5. **Frontend Vue JS 3** — UI POS dan manajemen inventori (repositori/folder terpisah).
 
 ---
 
 ## 3. Known Tech Debt
 
-1. **Inkonsistensi paginasi**: `ProductController` dan `ProductGroupController` masih mengembalikan `Page<T>` mentah, sedangkan `SalesController` sudah memakai `PageResponse<T>`.
-2. **Link mati di `README.md`**: masih merujuk ke `issue.md` yang di-ignore oleh `.gitignore`.
-3. **Audit `changed_by`**: trigger `log_product_changes()` masih mengisi `'system'`.
+1. **Link mati di `README.md`**: masih merujuk ke `issue.md` yang di-ignore oleh `.gitignore`.
+2. **Audit `changed_by`**: trigger `log_product_changes()` masih mengisi `'system'`.
 
 ---
 
@@ -102,7 +106,7 @@ Dokumen ini merangkum status pengembangan **Widuri ERP Backend** pada posisi com
 | :--- | :--- | :--- |
 | `widuri-feature-dev` | Menambah endpoint, service, atau modul baru | *"Tambahkan modul finance untuk laporan laba/rugi harian sesuai konvensi project"* |
 | `widuri-code-review` | Review perubahan lokal sebelum commit / PR | *"Review git diff saat ini dengan checklist Widuri ERP"* |
-| `widuri-flyway-migration` | Membuat migrasi PostgreSQL 18 baru (`V7+`) | *"Buatkan migrasi Flyway untuk tabel baru dan index-nya"* |
+| `widuri-flyway-migration` | Membuat migrasi PostgreSQL 18 baru (`V8+`) | *"Buatkan migrasi Flyway untuk tabel baru dan index-nya"* |
 
 ### Slash Commands `agy` yang Direkomendasikan
 - **`/plan`** — sebelum membangun modul baru (mis. `finance` / `integration`) agar arsitektur & batas modul disepakati dulu.

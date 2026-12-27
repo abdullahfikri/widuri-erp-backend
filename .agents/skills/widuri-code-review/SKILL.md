@@ -41,7 +41,7 @@ Gunakan checklist ini untuk melakukan self-review lokal (pengganti workflow `REV
 - [ ] Update `ProductModel` tidak merusak `@Version` optimistic locking.
 
 ### E. Database & Flyway
-- [ ] Tidak ada file migrasi lama (`V1`–`V6` atau yang sudah diterapkan) yang diedit.
+- [ ] Tidak ada file migrasi lama (`V1`–`V7` atau yang sudah diterapkan) yang diedit.
 - [ ] Migrasi baru memakai prefix/constraint yang benar dan `ddl-auto` tetap `validate`.
 - [ ] Function PostgreSQL baru menetapkan `SECURITY INVOKER` dan `SET search_path = public, pg_temp`.
 

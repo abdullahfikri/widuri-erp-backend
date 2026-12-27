@@ -12,7 +12,7 @@ Ikuti langkah berikut saat menambahkan perubahan skema database.
 
 ## 1. Aturan Wajib
 
-1. **Immutability**: **Jangan pernah** mengubah file migrasi yang sudah diterapkan (`V1`–`V6`, atau migrasi mana pun yang sudah ada di history) karena akan merusak validasi checksum Flyway.
+1. **Immutability**: **Jangan pernah** mengubah file migrasi yang sudah diterapkan (`V1`–`V7`, atau migrasi mana pun yang sudah ada di history) karena akan merusak validasi checksum Flyway.
 2. **Penamaan file**: Simpan di `src/main/resources/db/migration/` dengan format `V<next>__Deskripsi_Singkat.sql` (cek nomor terakhir dengan `ls src/main/resources/db/migration/`).
 3. **Hibernate parity**: Karena `ddl-auto: validate`, setiap tabel/kolom/tipe yang dipetakan oleh JPA entity harus cocok persis dengan migrasi SQL.
 
