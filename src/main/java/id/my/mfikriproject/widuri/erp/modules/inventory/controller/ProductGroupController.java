@@ -1,10 +1,10 @@
 package id.my.mfikriproject.widuri.erp.modules.inventory.controller;
 
+import id.my.mfikriproject.widuri.erp.core.web.PageResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductGroupRequest;
 import id.my.mfikriproject.widuri.erp.modules.inventory.dto.ProductGroupResponse;
 import id.my.mfikriproject.widuri.erp.modules.inventory.service.ProductGroupService;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -23,11 +23,11 @@ public class ProductGroupController {
     }
 
     @GetMapping
-    public ResponseEntity<Page<ProductGroupResponse>> findAll(
+    public PageResponse<ProductGroupResponse> findAll(
             @PageableDefault(size = 20, sort = "name", direction = Sort.Direction.ASC)
             Pageable pageable
     ) {
-        return ResponseEntity.ok(productGroupService.findAll(pageable));
+        return PageResponse.from(productGroupService.findAll(pageable));
     }
 
     @GetMapping("/{id}")

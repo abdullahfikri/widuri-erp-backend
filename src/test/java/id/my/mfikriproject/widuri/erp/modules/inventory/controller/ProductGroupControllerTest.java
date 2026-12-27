@@ -182,6 +182,40 @@ class ProductGroupControllerTest {
         assertThat(result).bodyJson()
                 .extractingPath("$.content[0].brand")
                 .asString().isEqualTo("Shimano");
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.page").asNumber().isEqualTo(0);
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.size").asNumber().isEqualTo(1);
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.totalElements").asNumber().isEqualTo(1);
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.totalPages").asNumber().isEqualTo(1);
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.hasNext").asBoolean().isFalse();
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.first").asBoolean().isTrue();
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.last").asBoolean().isTrue();
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.empty").asBoolean().isFalse();
+    }
+
+    @Test
+    void findAll_emptyResult_returnsEmptyPageResponse() {
+        MvcTestResult result = mvc.get().uri(URL).header(STORE_ID_HEADER, "1").exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson()
+                .extractingPath("$.content").asArray().isEmpty();
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.totalElements").asNumber().isEqualTo(0);
+        // Page.empty() uses Pageable.unpaged(), for which Spring Data reports totalPages = 1.
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.totalPages").asNumber().isEqualTo(1);
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.hasNext").asBoolean().isFalse();
+        assertThat(result).bodyJson()
+                .extractingPath("$.pagination.empty").asBoolean().isTrue();
     }
 
     @Test
