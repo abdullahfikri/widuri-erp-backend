@@ -113,14 +113,11 @@ Dokumen ini merangkum status pengembangan **Widuri ERP Backend** pada posisi com
 
 ---
 
-## 6. GitHub Actions CI & Gemini Code Assist Review
+## 6. GitHub Actions CI & Strategi Code Review
 
-| Mekanisme | File | Trigger | Biaya / Secret |
+| Mekanisme | File / Tool | Trigger | Biaya / Secret |
 | :--- | :--- | :--- | :--- |
 | **CI (Maven Test)** | `.github/workflows/ci.yml` | `push` ke `main`, setiap `pull_request` ke `main`, `workflow_dispatch` | **0 token** (deterministik Java 25 + `./mvnw --batch-mode test`) |
-| **Gemini Code Assist GitHub App** | `.gemini/config.yaml` & `.gemini/styleguide.md` | Auto-summary & auto-review saat PR dibuka (non-draft), atau manual via komentar `/gemini review` / `/gemini summary` | **Gratis untuk developer individu** (tanpa billing AI Studio & tanpa `GEMINI_API_KEY`) |
+| **Code Review Lokal** | **Antigravity (`agy`)** + skill `widuri-code-review` | Sebelum push / merge PR (mengikuti aturan `GEMINI.md`) | **Tercakup di Google AI Pro** (tanpa `GEMINI_API_KEY` atau GitHub App tambahan) |
 
-**Setup di GitHub**:
-1. Install **Gemini Code Assist** dari GitHub Marketplace (`https://github.com/marketplace/gemini-code-assist`) dan pilih repositori ini.
-2. Tidak perlu menambahkan `GEMINI_API_KEY` maupun `CLAUDE_CODE_OAUTH_TOKEN` di GitHub Secrets (boleh dihapus bila sebelumnya sempat ditambahkan).
-3. Review lokal mendalam tetap bisa dijalankan dengan **Antigravity (`agy`)** menggunakan skill `widuri-code-review`.
+**Catatan**: Tidak ada AI secret (`GEMINI_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`) yang diperlukan di GitHub repository Secrets.
