@@ -113,15 +113,14 @@ Dokumen ini merangkum status pengembangan **Widuri ERP Backend** pada posisi com
 
 ---
 
-## 6. GitHub Actions CI & Gemini Review
+## 6. GitHub Actions CI & Gemini Code Assist Review
 
-| Workflow | File | Trigger | Token AI |
+| Mekanisme | File | Trigger | Biaya / Secret |
 | :--- | :--- | :--- | :--- |
-| **CI (Maven Test)** | `.github/workflows/ci.yml` | `push` ke `main`, setiap `pull_request` ke `main`, `workflow_dispatch` | **0 token** (deterministik Java 25 + `./mvnw test`) |
-| **Gemini Code Review** | `.github/workflows/gemini-code-review.yml` | PR `opened`, `ready_for_review`, `reopened`, `workflow_dispatch` (draft & commit lanjutan/`synchronize` **tidak** memicu) | Pakai `GEMINI_API_KEY` |
-| **Gemini CLI (`@gemini-cli`)** | `.github/workflows/gemini-invoke.yml` | Mention `@gemini-cli` oleh `OWNER`/`MEMBER`/`COLLABORATOR` di issue/PR comment/review | Pakai `GEMINI_API_KEY` |
+| **CI (Maven Test)** | `.github/workflows/ci.yml` | `push` ke `main`, setiap `pull_request` ke `main`, `workflow_dispatch` | **0 token** (deterministik Java 25 + `./mvnw --batch-mode test`) |
+| **Gemini Code Assist GitHub App** | `.gemini/config.yaml` & `.gemini/styleguide.md` | Auto-summary & auto-review saat PR dibuka (non-draft), atau manual via komentar `/gemini review` / `/gemini summary` | **Gratis untuk developer individu** (tanpa billing AI Studio & tanpa `GEMINI_API_KEY`) |
 
-**Setup GitHub Secrets**:
-1. Buka *Settings → Secrets and variables → Actions*.
-2. Tambahkan secret **`GEMINI_API_KEY`** (dari Google AI Studio).
-3. Hapus secret lama **`CLAUDE_CODE_OAUTH_TOKEN`** bila sudah tidak digunakan.
+**Setup di GitHub**:
+1. Install **Gemini Code Assist** dari GitHub Marketplace (`https://github.com/marketplace/gemini-code-assist`) dan pilih repositori ini.
+2. Tidak perlu menambahkan `GEMINI_API_KEY` maupun `CLAUDE_CODE_OAUTH_TOKEN` di GitHub Secrets (boleh dihapus bila sebelumnya sempat ditambahkan).
+3. Review lokal mendalam tetap bisa dijalankan dengan **Antigravity (`agy`)** menggunakan skill `widuri-code-review`.
