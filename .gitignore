@@ -51,6 +51,7 @@ dist-ssr/
 
 # Dotenv
 .env*
+!.env.example
 
 # IDEs
 .idea/
