@@ -7,11 +7,11 @@ Aturan kerja untuk agen AI (Gemini / Antigravity) di repositori **Widuri ERP Bac
 - **Arsitektur**: Modular Monolith
 - **Root package**: `id.my.mfikriproject.widuri.erp`
 - **Struktur modul** di bawah `src/main/java/id/my/mfikriproject/widuri/erp/`:
-  - `core/` — Infrastruktur lintas modul (`context/`, `filter/`, `handler/`, `exception/`, `config/`, `dto/`, `entity/`, `enums/`, `web/`).
-  - `modules/inventory/` — Manajemen `ProductGroup`, `Product` (SKU otomatis), dan `StockAdjustment`.
-  - `modules/sales/` — POS checkout, invoice generator, riwayat & detail transaksi.
-  - `modules/finance/` *(planned)* — Laporan HPP, omzet, dan laba/rugi.
-  - `modules/integration/` *(planned)* — Sealed interface & adapter e-commerce (Shopee/Tokopedia).
+  - `core/` — Infrastruktur lintas modul (`context/`, `filter/`, `handler/`, `exception/`, `config/` termasuk `WebMvcConfig` & `TimeConfig` UTC `Clock` bean, `dto/`, `entity/`, `enums/`, `web/` termasuk `PageResponse`).
+  - `modules/inventory/` — Manajemen `ProductGroup`, `Product` (SKU otomatis, optimistic locking), `StockAdjustment` (`PESSIMISTIC_WRITE`), `/api/products/low-stock` alert, dan `PageResponse`.
+  - `modules/sales/` — POS checkout (dengan post-checkout stock sync opt-in), invoice generator, riwayat (batas hari memakai `app.report-zone`), detail transaksi, dan `SalesAggregate` untuk `finance`.
+  - `modules/finance/` — `GET /api/finance/reports/profit-loss` (`to` opsional, memakai `Clock` + `app.report-zone`).
+  - `modules/integration/` — Sealed interface `EcommerceIntegration` (`ShopeeAdapter`, `TokopediaAdapter`), `StockSyncService` opt-in (`app.ecommerce.enabled=false` default), dan `IntegrationConfig` prototype `RestClient.Builder` dengan bounded connect/read timeouts.
 
 ## Tech Stack
 
@@ -70,15 +70,16 @@ docker compose up -d
    - Update master produk memakai optimistic locking `@Version` pada `ProductModel`.
 6. **Database & Flyway**:
    - Prefix tabel: `m_` (master), `t_` (transaksi immutable, tanpa `updated_at`), `sys_` (utility/audit append-only).
-   - **Jangan pernah** mengedit file migrasi yang sudah diterapkan (`V1`–`V6`); buat file migrasi baru (`V7__*.sql`, dst.).
+   - **Jangan pernah** mengedit file migrasi yang sudah diterapkan (`V1`–`V7`); buat file migrasi baru (`V8__*.sql`, dst.).
    - Kolom `updated_at` dikelola oleh trigger PostgreSQL (`update_updated_at_column()`), bukan layer aplikasi.
    - Audit perubahan stok/harga dilakukan oleh trigger `log_product_changes()` ke `sys_audit_log`; sertakan alasan perubahan stok lewat `set_config('app.stock_notes', :reason, true)` di dalam transaksi yang sama.
    - Semua function PostgreSQL baru wajib memakai `SECURITY INVOKER` dan `SET search_path = public, pg_temp`.
-7. **Entities, DTOs, & Outbound HTTP**:
+7. **Entities, DTOs, Time & Outbound HTTP**:
    - Entity turunan `AuditableModel` wajib memakai `@SuperBuilder`, `@NoArgsConstructor`, dan `@AllArgsConstructor(access = AccessLevel.PROTECTED)`.
    - Gunakan Java `record` untuk DTO request/response.
    - Endpoint list terpaginasi baru wajib mengembalikan `PageResponse<T>` (`core/web/PageResponse.java`), bukan `Page<T>` mentah.
-   - Gunakan Spring `RestClient` untuk panggilan HTTP keluar (bukan `RestTemplate` / `WebClient`).
+   - Gunakan bean `Clock` (UTC dari `TimeConfig`) dan `app.report-zone` (`Asia/Jakarta`) untuk perhitungan tanggal/batas hari yang testable dan konsisten.
+   - Gunakan Spring `RestClient` (melalui prototype `RestClient.Builder` dari `IntegrationConfig` dengan bounded timeout) untuk panggilan HTTP keluar (bukan `RestTemplate` / `WebClient`).
 8. **Testing Conventions**:
    - Controller slice tests: `@WebMvcTest`, `MockMvcTester`, `@MockitoBean`, dan `@Import(WebMvcConfig.class)`.
    - Database integration tests: `@SpringBootTest(webEnvironment = WebEnvironment.NONE)`, `@Testcontainers`, `@ServiceConnection` (`PostgreSQLContainer("postgres:18")`), `@Tag("integration")`, dan `@Execution(ExecutionMode.SAME_THREAD)`.
@@ -89,4 +90,4 @@ docker compose up -d
 - Runbook terstruktur tersedia di `.agents/skills/`:
   - `widuri-feature-dev` — alur end-to-end menambah fitur/endpoint/modul.
   - `widuri-code-review` — checklist code review lokal sebelum commit/PR.
-  - `widuri-flyway-migration` — panduan aman membuat migrasi PostgreSQL 18 + Flyway (`V7+`).
+  - `widuri-flyway-migration` — panduan aman membuat migrasi PostgreSQL 18 + Flyway (`V8+`).
